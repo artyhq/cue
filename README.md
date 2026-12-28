@@ -33,7 +33,7 @@ Cue is a Tauri 2 app. Install the [Tauri 2 prerequisites](https://v2.tauri.app/s
 | Tool | Notes from this repo |
 | --- | --- |
 | **Node.js and npm** | Vite 7 in `package-lock.json` requires Node `^20.19.0` or `>=22.12.0`. Use a Node release in that range. |
-| **Rust** | `src-tauri/Cargo.toml` uses edition 2021 and Tauri 2. Use a current stable toolchain (`rustup`). On Windows, use the MSVC toolchain. |
+| **Rust** | `src-tauri/Cargo.toml` uses edition 2021 and Tauri 2. The lockfile pulls crates that need Cargo’s `edition2024` support, which stabilized in Rust 1.85. Use stable `rustup` at 1.85 or newer. On Windows, use the MSVC toolchain. |
 | **Windows C++ toolchain** | `scripts/run-tauri.cjs` looks up Visual Studio (or Build Tools) with `Microsoft.VisualStudio.Component.VC.Tools.x86.x64` and loads `VsDevCmd.bat` for x64 so the MSVC compiler and Windows SDK are available. |
 | **WebView2** | Required by Tauri on Windows. The NSIS installer can download the WebView2 bootstrapper (`webviewInstallMode`: `downloadBootstrapper`). |
 | **Vosk native libraries** | Windows x64 libraries ship in `src-tauri/vosk-bin/vosk-win64-0.3.45/` (`libvosk.dll`, `libvosk.lib`, and MinGW runtime DLLs). `src-tauri/build.rs` adds that folder to the linker search path and copies the DLLs next to the compiled binary. The Rust `vosk` crate is a required dependency. Native Vosk libraries in this tree are the Windows x64 build. |

@@ -1,6 +1,7 @@
 mod audio;
 mod dsp;
 mod encode;
+mod saved_file;
 mod settings;
 mod tray;
 mod vosk_recognizer;
@@ -356,6 +357,8 @@ pub fn run() {
             settings::open_output_dir,
             settings::reveal_saved,
             settings::open_saved,
+            saved_file::copy_saved,
+            saved_file::recycle_saved,
             audio::list_audio_devices,
             audio::list_playing_apps,
             audio::start_input_monitor,

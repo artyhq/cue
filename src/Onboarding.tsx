@@ -254,8 +254,9 @@ export default function Onboarding() {
             <h1>You’re set</h1>
             <p className="onboard-lede">Takes land in {folder}.</p>
             <p className="onboard-body">
-              After a save, O opens the folder and P plays the file. Right-click the tray
-              icon for Settings — mics, apps, and voice commands.
+              After a save, O opens the folder, P plays the file, C copies it, and Delete
+              moves it to the Recycle Bin. Right-click the tray icon for Settings — mics,
+              apps, and voice commands.
             </p>
             <ToggleRow
               on={Boolean(settings?.launchAtLogin)}

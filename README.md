@@ -62,7 +62,7 @@ Start the desktop app (Vite + Tauri):
 npm run tauri -- dev
 ```
 
-That runs `scripts/run-tauri.cjs`, which forwards to the local `@tauri-apps/cli`. Tauri then runs `beforeDevCommand` (`npm run dev`). Vite listens on **port 1420** with `strictPort: true`, so that port must be free.
+That runs `scripts/run-tauri.cjs`, which forwards to the local `@tauri-apps/cli`. Tauri then runs `beforeDevCommand` (`npm run dev`). Vite listens on **port 1420** with `strictPort: true`. If Cue's Vite server is already running on that port, `npm run dev` reuses it.
 
 The frontend reads the current window label and Tauri APIs as soon as it loads (`src/main.tsx`). Use the Tauri window for a real session. `npm run dev` starts only the Vite server.
 
@@ -76,7 +76,7 @@ In development, the Settings window also mounts **Dev Tools** (`src/DevToolkit.t
 | --- | --- |
 | `npm install` | Install frontend and Tauri CLI dependencies. |
 | `npm run tauri -- dev` | Run the desktop app with hot reload. |
-| `npm run dev` | Start Vite on port 1420. Tauri calls this during `tauri dev`. |
+| `npm run dev` | Start Vite on port 1420, or reuse it if Cue is already serving there. Tauri calls this during `tauri dev`. |
 | `npm run build` | Typecheck with `tsc`, then build the frontend into `dist/`. |
 | `npm run preview` | Serve the production frontend with Vite. The UI expects the Tauri runtime. |
 | `npm run tauri -- <args>` | Pass any Tauri CLI arguments through `scripts/run-tauri.cjs`. |

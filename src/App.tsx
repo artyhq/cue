@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, CircleAlert, X } from "lucide-react";
+import { Check, CircleAlert, Trash2, X } from "lucide-react";
 import { playSfx, preloadSfx, attachSfxUnlock, setSfxEnabled } from "./sfx";
 import "./theme";
 
@@ -76,7 +76,7 @@ function App() {
   const [presetName, setPresetName] = useState("Voice");
   const [leaving, setLeaving] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const [pressedKey, setPressedKey] = useState<"o" | "p" | null>(null);
+  const [pressedKey, setPressedKey] = useState<"o" | "p" | "c" | "d" | null>(null);
   const [enterGen, setEnterGen] = useState(0);
   const [progress, setProgress] = useState(1);
   const [pillSize, setPillSize] = useState({ w: 180, h: 44 });
@@ -132,7 +132,7 @@ function App() {
     [beginLeave],
   );
 
-  const flashKey = (key: "o" | "p") => {
+  const flashKey = (key: "o" | "p" | "c" | "d") => {
     setPressedKey(key);
     window.setTimeout(() => {
       setPressedKey((current) => (current === key ? null : current));
@@ -163,6 +163,36 @@ function App() {
       // player may still open; don't leave the pill stuck
     }
     dismiss("action");
+  }, [dismiss]);
+
+  const copyFile = useCallback(async () => {
+    const current = savedRef.current;
+    if (!current) return;
+    flashKey("c");
+    playSfx("copyFile");
+    try {
+      await invoke("copy_saved", { path: current.path });
+      dismiss("action");
+    } catch (error) {
+      playSfx("error");
+      setSaved(null);
+      setError(String(error));
+    }
+  }, [dismiss]);
+
+  const recycleFile = useCallback(async () => {
+    const current = savedRef.current;
+    if (!current) return;
+    flashKey("d");
+    playSfx("recycleFile");
+    try {
+      await invoke("recycle_saved", { path: current.path });
+      dismiss("action");
+    } catch (error) {
+      playSfx("error");
+      setSaved(null);
+      setError(String(error));
+    }
   }, [dismiss]);
 
   const cancelRecording = useCallback(
@@ -402,6 +432,16 @@ function App() {
         if (e.key === "p" || e.key === "P") {
           e.preventDefault();
           void playFile();
+          return;
+        }
+        if (e.key === "c" || e.key === "C") {
+          e.preventDefault();
+          void copyFile();
+          return;
+        }
+        if (e.key === "Delete" || e.key === "Backspace") {
+          e.preventDefault();
+          void recycleFile();
         }
         return;
       }
@@ -412,7 +452,7 @@ function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [dismiss, openFolder, playFile, cancelRecording]);
+  }, [dismiss, openFolder, playFile, copyFile, recycleFile, cancelRecording]);
 
   const formatTime = (seconds: number) => {
     const m = Math.floor(seconds / 60)
@@ -519,6 +559,30 @@ function App() {
               }}
             >
               P
+            </button>
+            <button
+              type="button"
+              className={`keycap ${pressedKey === "c" ? "is-pressed" : ""}`}
+              title="Copy recording"
+              aria-label="Copy recording"
+              onClick={(e) => {
+                e.stopPropagation();
+                void copyFile();
+              }}
+            >
+              C
+            </button>
+            <button
+              type="button"
+              className={`keycap is-delete ${pressedKey === "d" ? "is-pressed" : ""}`}
+              title="Move to Recycle Bin"
+              aria-label="Move to Recycle Bin"
+              onClick={(e) => {
+                e.stopPropagation();
+                void recycleFile();
+              }}
+            >
+              <Trash2 size={12} strokeWidth={2.2} />
             </button>
           </div>
         </div>

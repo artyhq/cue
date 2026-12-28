@@ -14,6 +14,8 @@ export type SfxId =
   | "dismiss"
   | "openFolder"
   | "playFile"
+  | "copyFile"
+  | "recycleFile"
   | "error"
   | "timerWarn";
 
@@ -27,6 +29,8 @@ export const SFX_CUES: Record<SfxId, CueName> = {
   dismiss: "close",
   openFolder: "open",
   playFile: "play",
+  copyFile: "success",
+  recycleFile: "close",
   error: "error",
   timerWarn: "warning",
 };

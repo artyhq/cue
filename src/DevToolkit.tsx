@@ -16,7 +16,10 @@ export default function DevToolkit() {
   };
 
   const resetSettings = () => {
-    console.log("Settings reset (mock)");
+    if (!window.confirm('Restore defaults? This resets Settings and turns recording sounds back on.')) {
+      return;
+    }
+    void invoke('restore_defaults');
   };
 
   const testOnboarding = () => {

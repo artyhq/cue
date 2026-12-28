@@ -4,7 +4,6 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { applyTheme } from "./theme";
-import DevToolkit from "./DevToolkit";
 import "./App.css";
 import "./Settings.css";
 import "./Onboarding.css";
@@ -35,7 +34,6 @@ page.then(({ default: Page }) => {
   ReactDOM.createRoot(root).render(
     <React.StrictMode>
       <Page />
-      {label === "settings" ? <DevToolkit /> : null}
     </React.StrictMode>,
   );
 });

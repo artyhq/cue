@@ -8,21 +8,22 @@ The current build, packaging, and several capture paths are Windows-oriented. Co
 
 ## Features
 
-- Tray app with idle, recording, and error icons, plus a **Record / Stop**, **Settings**, and **Quit** menu.
+- Tray app with idle, recording, and error icons. The tray menu has **Record / Stop**, a **Setups** submenu of saved preset names with the active setup checked, **Open recordings folder**, **Settings**, and **Quit**.
 - Always-on-top recording overlay (the pill) with a live waveform, timer, preset name, and optional start/save/cancel sounds.
 - Pill or tray-only recording indicator.
 - Global shortcut. The default is `Ctrl+Shift+R`.
-- Capture presets that mix any combination of:
+- Capture presets. Each setup stores its own microphone, output device, and computer-sound choice:
   - microphone
-  - computer sound (loopback from a selected output device)
+  - computer sound (loopback from that setup’s output device)
   - a specific app’s audio (Windows)
-- Input and output device pickers, with a live input meter in Settings.
+- Settings uses a custom title bar with Record, Controls, and General tabs. My voice and Computer sound each have a device picker and a live meter. A missing saved device or app stays selected and is shown as unavailable.
 - First-run onboarding for the shortcut, optional voice commands, recordings folder, and launch at login.
 - Optional **Wake on Voice**: say “cue start recording” or “cue stop recording”. The first enable downloads the [Vosk](https://alphacephei.com/vosk/) small English model (`vosk-model-small-en-us-0.15`).
 - System, light, and dark themes.
 - Launch at login.
 - After a save, **O** opens the folder, **P** plays the file, **C** copies the recording onto the clipboard as a file, and **Delete** moves the take to the Recycle Bin. **Esc** cancels a take or dismisses the overlay.
 - Settings can save new takes as WAV, FLAC, or MP3. WAV stays the default: 48 kHz, 16-bit, stereo. FLAC is lossless. MP3 is 192 kbps for sharing.
+- **Restore defaults** in Settings asks for confirmation, rewrites `settings.json` to first-run values, restores `Ctrl+Shift+R`, and turns recording sounds back on. Onboarding stays completed.
 - Default save location is the user’s Documents folder plus `Cue`. Files are named `YYYY-MM-DD-HHMMSS-<preset>.wav`, `.flac`, or `.mp3`, matching the format selected in Settings.
 
 Settings are stored as `settings.json` in the config directory of `directories::ProjectDirs::from("app", "Cue", "cue")`. The chosen format is the `recordingFormat` field (`wav`, `flac`, or `mp3`). A missing field means WAV. The downloaded voice model is stored under that project’s data directory.
@@ -67,7 +68,7 @@ The frontend reads the current window label and Tauri APIs as soon as it loads (
 
 On first launch, Cue opens the onboarding window when `onboardingVersion` is below `1`. After that, the app stays in the tray.
 
-In development, the Settings window also mounts **Dev Tools** (`src/DevToolkit.tsx`). That panel renders only when `import.meta.env.DEV` is true. It can emit mock recording events, open onboarding, and log a settings-reset stub. The reset button currently only writes to the console.
+In development, the Settings window also mounts **Dev Tools** (`src/DevToolkit.tsx`). That panel renders only when `import.meta.env.DEV` is true. It can emit mock recording events, open onboarding, and restore first-run Settings through the same `restore_defaults` command as **Restore defaults**.
 
 ### Useful scripts
 
@@ -148,7 +149,7 @@ cue/
 1. Launch the app. It sits in the tray.
 2. Press the shortcut or left-click the tray icon. The pill appears, then capture starts.
 3. Press the shortcut again, or click the pill, to stop and save. Hover the pill and choose Cancel, or press **Esc**, to discard. After a save, **O**, **P**, **C**, and **Delete** work from the pill.
-4. Right-click the tray icon and open **Settings** to change sources, devices, shortcut, theme, format, folder, and voice commands.
+4. Right-click the tray icon to open the recordings folder, choose a setup, or open **Settings** to change sources, devices, shortcut, theme, format, folder, and voice commands.
 5. Grant microphone access if Windows asks the first time you record.
 
 Wake on Voice keeps the default microphone open and uses more battery. The model download needs network access to `https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip`.

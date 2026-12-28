@@ -30,6 +30,15 @@ pub struct Preset {
     pub name: String,
     #[serde(default)]
     pub channels: Vec<Channel>,
+    /// None means this setup has not stored a microphone yet.
+    #[serde(default)]
+    pub input_device_id: Option<String>,
+    /// None means this setup has not stored an output device yet.
+    #[serde(default)]
+    pub output_device_id: Option<String>,
+    /// off, all, apps, or mixed. Empty means derive from channels.
+    #[serde(default)]
+    pub computer_sound: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -110,6 +119,9 @@ pub fn default_voice_preset() -> Preset {
                 exe: String::new(),
             },
         ],
+        input_device_id: Some(String::new()),
+        output_device_id: Some(String::new()),
+        computer_sound: "off".into(),
     }
 }
 
@@ -195,10 +207,16 @@ pub fn load() -> AppSettings {
     let Ok(path) = config_path() else {
         return AppSettings::default();
     };
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = std::fs::read_to_string(&path) else {
         return AppSettings::default();
     };
-    normalize(serde_json::from_str(&text).unwrap_or_default())
+    let parsed: AppSettings = serde_json::from_str(&text).unwrap_or_default();
+    let before = serde_json::to_value(&parsed).ok();
+    let settings = normalize(parsed);
+    if before != serde_json::to_value(&settings).ok() {
+        let _ = save(&settings);
+    }
+    settings
 }
 
 fn save(settings: &AppSettings) -> Result<(), String> {
@@ -271,6 +289,118 @@ pub fn preset_slug(preset: &Preset) -> String {
     slug_id(&preset.name)
 }
 
+pub fn preset_input_device_id(preset: &Preset) -> String {
+    preset.input_device_id.clone().unwrap_or_default()
+}
+
+pub fn preset_output_device_id(preset: &Preset) -> String {
+    preset.output_device_id.clone().unwrap_or_default()
+}
+
+fn mic_enabled(preset: &Preset) -> bool {
+    preset
+        .channels
+        .iter()
+        .any(|channel| channel.kind == "mic" && channel.enabled)
+}
+
+fn app_channels_enabled(preset: &Preset) -> bool {
+    preset
+        .channels
+        .iter()
+        .any(|channel| channel.kind == "app" && channel.enabled)
+}
+
+fn system_enabled(preset: &Preset) -> bool {
+    preset
+        .channels
+        .iter()
+        .any(|channel| channel.kind == "system" && channel.enabled)
+}
+
+fn derive_computer_sound(preset: &Preset) -> String {
+    let system = system_enabled(preset);
+    let apps = preset.channels.iter().any(|channel| channel.kind == "app");
+    let apps_on = app_channels_enabled(preset);
+    if system && apps_on {
+        "mixed".into()
+    } else if system {
+        "all".into()
+    } else if apps_on || (apps && preset.computer_sound == "apps") {
+        "apps".into()
+    } else {
+        "off".into()
+    }
+}
+
+fn sync_channels_from_mode(preset: &mut Preset) {
+    match preset.computer_sound.as_str() {
+        "all" => {
+            for channel in &mut preset.channels {
+                if channel.kind == "system" {
+                    channel.enabled = true;
+                }
+                if channel.kind == "app" {
+                    channel.enabled = false;
+                }
+            }
+        }
+        "apps" => {
+            for channel in &mut preset.channels {
+                if channel.kind == "system" {
+                    channel.enabled = false;
+                }
+                if channel.kind == "app" {
+                    channel.enabled = true;
+                }
+            }
+        }
+        "off" => {
+            for channel in &mut preset.channels {
+                if channel.kind == "system" {
+                    channel.enabled = false;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn capture_channels(preset: &Preset) -> Vec<Channel> {
+    preset
+        .channels
+        .iter()
+        .filter(|channel| match channel.kind.as_str() {
+            "mic" => channel.enabled,
+            "system" => preset.computer_sound == "all" || preset.computer_sound == "mixed",
+            "app" => {
+                channel.enabled
+                    && (preset.computer_sound == "apps" || preset.computer_sound == "mixed")
+            }
+            _ => false,
+        })
+        .cloned()
+        .collect()
+}
+
+pub fn record_block_reason(preset: &Preset) -> Option<String> {
+    let mic_on = mic_enabled(preset);
+    if preset.computer_sound == "apps" && !app_channels_enabled(preset) {
+        return Some("Add an app, or choose Everything.".into());
+    }
+    let computer_on = match preset.computer_sound.as_str() {
+        "all" => true,
+        "apps" => app_channels_enabled(preset),
+        "mixed" => system_enabled(preset) || app_channels_enabled(preset),
+        _ => false,
+    };
+    if !mic_on && !computer_on {
+        Some("Turn on at least one source to record.".into())
+    } else {
+        None
+    }
+}
+
 fn ensure_builtin_channels(preset: &mut Preset) {
     if !preset.channels.iter().any(|c| c.kind == "mic") {
         preset.channels.insert(
@@ -331,6 +461,18 @@ fn normalize(mut settings: AppSettings) -> AppSettings {
             preset.name = "Untitled".into();
         }
         ensure_builtin_channels(preset);
+        if preset.input_device_id.is_none() {
+            preset.input_device_id = Some(settings.input_device_id.clone());
+        }
+        if preset.output_device_id.is_none() {
+            preset.output_device_id = Some(settings.output_device_id.clone());
+        }
+        let mode = preset.computer_sound.trim().to_lowercase();
+        preset.computer_sound = match mode.as_str() {
+            "off" | "all" | "apps" | "mixed" => mode,
+            _ => derive_computer_sound(preset),
+        };
+        sync_channels_from_mode(preset);
     }
     if !settings
         .presets
@@ -338,6 +480,14 @@ fn normalize(mut settings: AppSettings) -> AppSettings {
         .any(|p| p.id == settings.active_preset_id)
     {
         settings.active_preset_id = settings.presets[0].id.clone();
+    }
+    if let Some(active) = settings
+        .presets
+        .iter()
+        .find(|preset| preset.id == settings.active_preset_id)
+    {
+        settings.input_device_id = preset_input_device_id(active);
+        settings.output_device_id = preset_output_device_id(active);
     }
     settings.shortcut = settings.shortcut.trim().to_lowercase().replace(' ', "");
     if settings.shortcut.parse::<Shortcut>().is_err() {
@@ -441,6 +591,29 @@ pub fn update_settings(app: AppHandle, settings: AppSettings) -> Result<Settings
     crate::vosk_recognizer::update(&app);
     let view = to_view(&settings);
     let _ = app.emit("cue://settings-changed", view.clone());
+    crate::refresh_tray_menu(&app);
+    Ok(view)
+}
+
+#[tauri::command]
+pub fn restore_defaults(app: AppHandle) -> Result<SettingsView, String> {
+    let previous = current(&app);
+    let mut settings = AppSettings::default();
+    settings.onboarded = previous.onboarded;
+    settings.onboarding_version = previous.onboarding_version;
+    settings = normalize(settings);
+    apply_shortcut(&app, &previous.shortcut, &settings.shortcut)?;
+    apply_autostart(&app, settings.launch_at_login);
+    save(&settings)?;
+    if let Ok(mut guard) = app.state::<SettingsState>().0.lock() {
+        *guard = settings.clone();
+    }
+    apply_theme(&app, &settings.theme);
+    crate::vosk_recognizer::update(&app);
+    let view = to_view(&settings);
+    let _ = app.emit("cue://settings-changed", view.clone());
+    let _ = app.emit("cue://sfx-enabled", true);
+    crate::refresh_tray_menu(&app);
     Ok(view)
 }
 
@@ -537,5 +710,115 @@ mod tests {
         assert_eq!(json["recordingFormat"], "flac");
         let loaded: AppSettings = serde_json::from_value(json).unwrap();
         assert_eq!(loaded.recording_format, "flac");
+    }
+
+    #[test]
+    fn migrates_global_devices_onto_each_setup() {
+        let mut settings = AppSettings::default();
+        settings.input_device_id = "mic-1".into();
+        settings.output_device_id = "out-1".into();
+        settings.presets[0].input_device_id = None;
+        settings.presets[0].output_device_id = None;
+        settings.presets[0].computer_sound.clear();
+        let mut second = default_voice_preset();
+        second.id = "meeting".into();
+        second.name = "Meeting".into();
+        second.input_device_id = None;
+        second.output_device_id = None;
+        second.computer_sound.clear();
+        settings.presets.push(second);
+
+        let migrated = normalize(settings);
+        assert_eq!(migrated.presets.len(), 2);
+        for preset in &migrated.presets {
+            assert_eq!(preset.input_device_id.as_deref(), Some("mic-1"));
+            assert_eq!(preset.output_device_id.as_deref(), Some("out-1"));
+            assert_eq!(preset.computer_sound, "off");
+        }
+        assert_eq!(migrated.recording_format, "wav");
+    }
+
+    #[test]
+    fn keeps_mixed_computer_sound_until_a_mode_is_chosen() {
+        let mut settings = AppSettings::default();
+        settings.presets[0].computer_sound.clear();
+        for channel in &mut settings.presets[0].channels {
+            if channel.kind == "system" {
+                channel.enabled = true;
+            }
+        }
+        settings.presets[0].channels.push(Channel {
+            id: "app:zoom.exe".into(),
+            kind: "app".into(),
+            enabled: true,
+            name: "zoom".into(),
+            exe: "zoom.exe".into(),
+        });
+        let migrated = normalize(settings);
+        assert_eq!(migrated.presets[0].computer_sound, "mixed");
+        assert!(migrated.presets[0]
+            .channels
+            .iter()
+            .any(|channel| channel.kind == "system" && channel.enabled));
+        assert!(migrated.presets[0]
+            .channels
+            .iter()
+            .any(|channel| channel.kind == "app" && channel.enabled));
+    }
+
+    #[test]
+    fn apps_mode_without_an_app_cannot_record() {
+        let mut preset = default_voice_preset();
+        preset.computer_sound = "apps".into();
+        assert_eq!(
+            record_block_reason(&preset).as_deref(),
+            Some("Add an app, or choose Everything.")
+        );
+    }
+
+    #[test]
+    fn turning_computer_sound_off_keeps_app_rows() {
+        let mut settings = AppSettings::default();
+        settings.presets[0].computer_sound = "off".into();
+        settings.presets[0].channels.push(Channel {
+            id: "app:zoom.exe".into(),
+            kind: "app".into(),
+            enabled: true,
+            name: "zoom".into(),
+            exe: "zoom.exe".into(),
+        });
+        let normalized = normalize(settings);
+        assert_eq!(normalized.presets[0].computer_sound, "off");
+        assert!(normalized.presets[0]
+            .channels
+            .iter()
+            .any(|channel| channel.kind == "app" && channel.enabled && channel.exe == "zoom.exe"));
+        assert!(capture_channels(&normalized.presets[0])
+            .iter()
+            .all(|channel| channel.kind == "mic"));
+    }
+
+    #[test]
+    fn no_sources_cannot_record() {
+        let mut preset = default_voice_preset();
+        for channel in &mut preset.channels {
+            channel.enabled = false;
+        }
+        preset.computer_sound = "off".into();
+        assert_eq!(
+            record_block_reason(&preset).as_deref(),
+            Some("Turn on at least one source to record.")
+        );
+    }
+
+    #[test]
+    fn migration_keeps_recording_format() {
+        let mut settings = AppSettings::default();
+        settings.recording_format = "mp3".into();
+        settings.presets[0].input_device_id = None;
+        settings.presets[0].output_device_id = None;
+        let migrated = normalize(settings);
+        assert_eq!(migrated.recording_format, "mp3");
+        assert_eq!(migrated.presets[0].input_device_id.as_deref(), Some(""));
     }
 }

@@ -23,7 +23,15 @@ struct SavedRecording {
 
 struct MixPacket {
     source: usize,
+    mic: bool,
     samples: Vec<f32>,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MonitorLevels {
+    mic: f32,
+    computer: f32,
 }
 
 pub struct RecorderState {
@@ -158,8 +166,10 @@ fn find_device(id: &str, inputs: bool) -> Option<Device> {
 }
 
 fn resolve_input_device(settings: &AppSettings) -> Result<Device, String> {
-    find_device(&settings.input_device_id, true).ok_or_else(|| {
-        if settings.input_device_id.is_empty() {
+    let preset = settings::active_preset(settings);
+    let id = settings::preset_input_device_id(&preset);
+    find_device(&id, true).ok_or_else(|| {
+        if id.is_empty() {
             "No microphone found".into()
         } else {
             "Selected microphone is unavailable. Pick another in Settings.".into()
@@ -168,8 +178,9 @@ fn resolve_input_device(settings: &AppSettings) -> Result<Device, String> {
 }
 
 fn resolve_output_device(settings: &AppSettings) -> Result<Device, String> {
-    find_device(&settings.output_device_id, false)
-        .ok_or_else(|| "No speakers found for computer sound.".into())
+    let preset = settings::active_preset(settings);
+    let id = settings::preset_output_device_id(&preset);
+    find_device(&id, false).ok_or_else(|| "No speakers found for computer sound.".into())
 }
 
 pub fn list_devices(kind: &str) -> Result<Vec<AudioDeviceDto>, String> {
@@ -236,6 +247,7 @@ fn start_mic_stream(
     let stream = build_capture_stream(&device, config, sample_format, move |data| {
         let _ = tx.try_send(MixPacket {
             source,
+            mic: true,
             samples: resampler.convert(data, channels),
         });
     })?;
@@ -264,6 +276,7 @@ fn start_system_stream(
     let stream = build_capture_stream(&device, config, sample_format, move |data| {
         let _ = tx.try_send(MixPacket {
             source,
+            mic: false,
             samples: resampler.convert(data, channels),
         });
     })?;
@@ -294,7 +307,11 @@ fn start_channel(
                 )?);
                 workers.push(thread::spawn(move || {
                     while let Ok(samples) = local_rx.recv() {
-                        let _ = tx.try_send(MixPacket { source, samples });
+                        let _ = tx.try_send(MixPacket {
+                            source,
+                            mic: false,
+                            samples,
+                        });
                     }
                 }));
             }
@@ -320,14 +337,12 @@ pub fn start_recording(app: AppHandle) -> Result<(), String> {
 
     let settings = settings::current(&app);
     let preset = settings::active_preset(&settings);
-    let enabled: Vec<Channel> = preset
-        .channels
-        .iter()
-        .filter(|c| c.enabled)
-        .cloned()
-        .collect();
+    if let Some(reason) = settings::record_block_reason(&preset) {
+        return Err(reason);
+    }
+    let enabled = settings::capture_channels(&preset);
     if enabled.is_empty() {
-        return Err("Turn on at least one source in Settings.".into());
+        return Err("Turn on at least one source to record.".into());
     }
 
     let out_dir = settings::resolved_output_dir(&settings)?;
@@ -613,9 +628,9 @@ pub fn start_input_monitor(app: AppHandle) -> Result<(), String> {
     let mut streams = Vec::new();
     let mut workers = Vec::new();
     let mut source = 0usize;
-    for channel in preset.channels.iter().filter(|c| c.enabled) {
+    for channel in settings::capture_channels(&preset) {
         if start_channel(
-            channel,
+            &channel,
             &settings,
             tx.clone(),
             source,
@@ -632,14 +647,24 @@ pub fn start_input_monitor(app: AppHandle) -> Result<(), String> {
     let app_clone = app.clone();
     let stop_thread = stop.clone();
     workers.push(thread::spawn(move || {
+        let mut peaks = std::collections::HashMap::<usize, (bool, f32)>::new();
         while !stop_thread.load(Ordering::Relaxed) {
             match rx.recv_timeout(std::time::Duration::from_millis(80)) {
                 Ok(packet) => {
                     let peak = packet.samples.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
+                    peaks.insert(packet.source, (packet.mic, peak));
+                    let (mic, computer) = split_monitor_peaks(&peaks);
                     let _ = app_clone.emit("cue://monitor-level", peak);
+                    let _ = app_clone.emit("cue://monitor-levels", MonitorLevels { mic, computer });
                 }
                 Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
-                Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                    for (_, peak) in peaks.values_mut() {
+                        *peak *= 0.72;
+                    }
+                    let (mic, computer) = split_monitor_peaks(&peaks);
+                    let _ = app_clone.emit("cue://monitor-levels", MonitorLevels { mic, computer });
+                }
             }
         }
     }));
@@ -672,6 +697,21 @@ fn truncate_wav_tail(path: &std::path::Path) {
             }
         }
     }
+}
+
+fn split_monitor_peaks(
+    peaks: &std::collections::HashMap<usize, (bool, f32)>,
+) -> (f32, f32) {
+    let mut mic = 0.0f32;
+    let mut computer = 0.0f32;
+    for (is_mic, peak) in peaks.values() {
+        if *is_mic {
+            mic = mic.max(*peak);
+        } else {
+            computer = computer.max(*peak);
+        }
+    }
+    (mic, computer)
 }
 
 fn hide_overlay(app: &AppHandle) {

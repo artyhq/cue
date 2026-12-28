@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager, PhysicalPosition,
 };
@@ -166,6 +166,57 @@ pub(crate) fn show_overlay(app: &tauri::AppHandle, announce: bool) {
     }
 }
 
+pub fn refresh_tray_menu(app: &tauri::AppHandle) {
+    let Ok(menu) = build_tray_menu(app) else {
+        return;
+    };
+    if let Some(tray) = app.tray_by_id(tray::TRAY_ID) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+fn build_tray_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let settings = settings::current(app);
+    let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let show_i = MenuItem::with_id(app, "show", "Record / Stop", true, None::<&str>)?;
+    let open_i = MenuItem::with_id(app, "open-folder", "Open recordings folder", true, None::<&str>)?;
+    let settings_i = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
+    let mut preset_items = Vec::new();
+    for preset in &settings.presets {
+        preset_items.push(CheckMenuItem::with_id(
+            app,
+            format!("preset:{}", preset.id),
+            &preset.name,
+            true,
+            preset.id == settings.active_preset_id,
+            None::<&str>,
+        )?);
+    }
+    let preset_refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = preset_items
+        .iter()
+        .map(|item| item as &dyn tauri::menu::IsMenuItem<tauri::Wry>)
+        .collect();
+    let presets = Submenu::with_items(app, "Setups", true, &preset_refs)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    Menu::with_items(
+        app,
+        &[&show_i, &presets, &open_i, &settings_i, &sep, &quit_i],
+    )
+}
+
+fn select_preset(app: &tauri::AppHandle, preset_id: &str) {
+    let mut settings = settings::current(app);
+    if !settings.presets.iter().any(|preset| preset.id == preset_id) {
+        return;
+    }
+    if settings.active_preset_id == preset_id {
+        refresh_tray_menu(app);
+        return;
+    }
+    settings.active_preset_id = preset_id.to_string();
+    let _ = settings::update_settings(app.clone(), settings);
+}
+
 fn show_settings(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("settings") {
         let _ = window.unminimize();
@@ -272,27 +323,33 @@ pub fn run() {
             settings::apply_runtime(app.handle(), &loaded);
             vosk_recognizer::init(app.handle());
 
-            let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let show_i = MenuItem::with_id(app, "show", "Record / Stop", true, None::<&str>)?;
-            let settings_i = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
-            let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&show_i, &settings_i, &sep, &quit_i])?;
+            let menu = build_tray_menu(app.handle())?;
 
             TrayIconBuilder::with_id(tray::TRAY_ID)
                 .icon(tray::idle_icon())
                 .tooltip(tray::idle_tooltip())
                 .menu(&menu)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "quit" => {
-                        app.exit(0);
+                .on_menu_event(|app, event| {
+                    let id = event.id.as_ref();
+                    if let Some(preset_id) = id.strip_prefix("preset:") {
+                        select_preset(app, preset_id);
+                        return;
                     }
-                    "show" => {
-                        toggle_overlay(app);
+                    match id {
+                        "quit" => {
+                            app.exit(0);
+                        }
+                        "show" => {
+                            toggle_overlay(app);
+                        }
+                        "open-folder" => {
+                            let _ = settings::open_output_dir(app.clone());
+                        }
+                        "settings" => {
+                            show_settings(app);
+                        }
+                        _ => {}
                     }
-                    "settings" => {
-                        show_settings(app);
-                    }
-                    _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
@@ -351,6 +408,7 @@ pub fn run() {
             cancel_recording_cmd,
             settings::get_settings,
             settings::update_settings,
+            settings::restore_defaults,
             show_onboarding,
             complete_onboarding,
             settings::pick_output_dir,

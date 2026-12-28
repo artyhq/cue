@@ -39,7 +39,7 @@
         "maximizable": false,
         "minimizable": false,
         "closable": true,
-        "decorations": true,
+        "decorations": false,
         "transparent": false,
         "shadow": true,
         "skipTaskbar": false,

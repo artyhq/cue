@@ -55,6 +55,8 @@ pub struct AppSettings {
     pub launch_at_login: bool,
     #[serde(default)]
     pub wake_on_voice: bool,
+    #[serde(default = "default_recording_format")]
+    pub recording_format: String,
     /// Missing from existing settings.json means the app has already been used.
     #[serde(default = "default_onboarded")]
     pub onboarded: bool,
@@ -82,6 +84,10 @@ pub fn default_shortcut() -> String {
 
 fn default_indicator() -> String {
     "pill".into()
+}
+
+fn default_recording_format() -> String {
+    "wav".into()
 }
 
 pub fn default_voice_preset() -> Preset {
@@ -121,6 +127,7 @@ impl Default for AppSettings {
             indicator: default_indicator(),
             launch_at_login: false,
             wake_on_voice: false,
+            recording_format: default_recording_format(),
             onboarded: false,
             onboarding_version: 0,
         }
@@ -141,6 +148,7 @@ pub struct SettingsView {
     pub indicator: String,
     pub launch_at_login: bool,
     pub wake_on_voice: bool,
+    pub recording_format: String,
     pub onboarded: bool,
     pub onboarding_version: u32,
 }
@@ -230,6 +238,7 @@ pub fn to_view(settings: &AppSettings) -> SettingsView {
         indicator: settings.indicator.clone(),
         launch_at_login: settings.launch_at_login,
         wake_on_voice: settings.wake_on_voice,
+        recording_format: settings.recording_format.clone(),
         onboarded: settings.onboarded,
         onboarding_version: settings.onboarding_version,
     }
@@ -338,6 +347,9 @@ fn normalize(mut settings: AppSettings) -> AppSettings {
         "tray" => "tray".into(),
         _ => "pill".into(),
     };
+    settings.recording_format = crate::encode::RecordingFormat::parse(&settings.recording_format)
+        .as_str()
+        .into();
     settings
 }
 
@@ -497,4 +509,33 @@ pub async fn open_saved(app: AppHandle, path: String) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_recording_format_defaults_to_wav() {
+        let parsed: AppSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(parsed.recording_format, "wav");
+        assert_eq!(normalize(parsed).recording_format, "wav");
+    }
+
+    #[test]
+    fn unknown_recording_format_falls_back_to_wav() {
+        let mut parsed = AppSettings::default();
+        parsed.recording_format = "ogg".into();
+        assert_eq!(normalize(parsed).recording_format, "wav");
+    }
+
+    #[test]
+    fn recording_format_round_trips_in_camel_case() {
+        let mut settings = AppSettings::default();
+        settings.recording_format = "flac".into();
+        let json = serde_json::to_value(&settings).unwrap();
+        assert_eq!(json["recordingFormat"], "flac");
+        let loaded: AppSettings = serde_json::from_value(json).unwrap();
+        assert_eq!(loaded.recording_format, "flac");
+    }
 }

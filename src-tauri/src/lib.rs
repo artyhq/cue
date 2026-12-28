@@ -1,5 +1,6 @@
 mod audio;
 mod dsp;
+mod encode;
 mod saved_file;
 mod settings;
 mod tray;

@@ -36,6 +36,7 @@ type SettingsData = {
   indicator: string;
   launchAtLogin: boolean;
   wakeOnVoice: boolean;
+  recordingFormat: string;
   onboarded: boolean;
   onboardingVersion: number;
 };
@@ -56,6 +57,12 @@ const SYSTEM_DEVICE = { id: "", name: "System default", isDefault: false };
 const INDICATORS: { id: string; label: string }[] = [
   { id: "pill", label: "Pill" },
   { id: "tray", label: "Tray" },
+];
+
+const FORMATS: { id: string; label: string }[] = [
+  { id: "wav", label: "WAV" },
+  { id: "flac", label: "FLAC" },
+  { id: "mp3", label: "MP3" },
 ];
 
 function prettyShortcut(value: string) {
@@ -582,6 +589,30 @@ export default function Settings() {
 
         <section>
           <h2>Saved files</h2>
+          <div className="field">
+            <span>Format</span>
+            <div className="segmented" role="radiogroup" aria-label="Recording format">
+              {FORMATS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={settings.recordingFormat === item.id}
+                  className={settings.recordingFormat === item.id ? "on" : ""}
+                  onClick={() => patch({ recordingFormat: item.id })}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <p className="hint">
+              {settings.recordingFormat === "flac"
+                ? "Lossless, smaller than WAV"
+                : settings.recordingFormat === "mp3"
+                  ? "Compressed, easier to share"
+                  : "Uncompressed 48 kHz stereo. The default"}
+            </p>
+          </div>
           <div className="field">
             <span>Folder</span>
             <div className="path-row">

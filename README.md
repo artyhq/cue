@@ -1,6 +1,6 @@
 # Cue
 
-Cue is a quiet desktop audio recorder. It lives in the system tray. A global shortcut (or a tray click) starts and stops a take. Recordings are mixed to a stereo WAV file.
+Cue is a quiet desktop audio recorder. It lives in the system tray. A global shortcut (or a tray click) starts and stops a take. Recordings are mixed to stereo and saved as WAV, FLAC, or MP3. WAV is the default.
 
 The product copy in `src-tauri/tauri.conf.json` describes it this way: Cue lives in the tray. Press a shortcut to record your voice, computer sound, or both.
 
@@ -21,10 +21,11 @@ The current build, packaging, and several capture paths are Windows-oriented. Co
 - Optional **Wake on Voice**: say “cue start recording” or “cue stop recording”. The first enable downloads the [Vosk](https://alphacephei.com/vosk/) small English model (`vosk-model-small-en-us-0.15`).
 - System, light, and dark themes.
 - Launch at login.
-- After a save, **O** opens the folder, **P** plays the file, **C** copies the WAV onto the clipboard as a file, and **Delete** moves the take to the Recycle Bin. **Esc** cancels a take or dismisses the overlay.
-- Default save location is the user’s Documents folder plus `Cue`. Files are named `YYYY-MM-DD-HHMMSS-<preset>.wav` (48 kHz, 16-bit, stereo).
+- After a save, **O** opens the folder, **P** plays the file, **C** copies the recording onto the clipboard as a file, and **Delete** moves the take to the Recycle Bin. **Esc** cancels a take or dismisses the overlay.
+- Settings can save new takes as WAV, FLAC, or MP3. WAV stays the default: 48 kHz, 16-bit, stereo. FLAC is lossless. MP3 is 192 kbps for sharing.
+- Default save location is the user’s Documents folder plus `Cue`. Files are named `YYYY-MM-DD-HHMMSS-<preset>.wav`, `.flac`, or `.mp3`, matching the format selected in Settings.
 
-Settings are stored as `settings.json` in the config directory of `directories::ProjectDirs::from("app", "Cue", "cue")`. The downloaded voice model is stored under that project’s data directory.
+Settings are stored as `settings.json` in the config directory of `directories::ProjectDirs::from("app", "Cue", "cue")`. The chosen format is the `recordingFormat` field (`wav`, `flac`, or `mp3`). A missing field means WAV. The downloaded voice model is stored under that project’s data directory.
 
 ## Requirements
 
@@ -116,7 +117,9 @@ cue/
     vosk-bin/vosk-win64-0.3.45/
     src/main.rs           Process entry
     src/lib.rs            App setup, tray, shortcut, commands
-    src/audio.rs          Capture, mix, WAV writer
+    src/audio.rs          Capture, mix, and save
+    src/encode.rs         WAV, FLAC, and MP3 encoding
+    src/saved_file.rs     Copy and Recycle Bin actions for a saved take
     src/dsp.rs            Resampling and mix constants
     src/win_capture.rs    Windows per-app loopback
     src/settings.rs       Settings, paths, theme, autostart
@@ -145,7 +148,7 @@ cue/
 1. Launch the app. It sits in the tray.
 2. Press the shortcut or left-click the tray icon. The pill appears, then capture starts.
 3. Press the shortcut again, or click the pill, to stop and save. Hover the pill and choose Cancel, or press **Esc**, to discard. After a save, **O**, **P**, **C**, and **Delete** work from the pill.
-4. Right-click the tray icon and open **Settings** to change sources, devices, shortcut, theme, folder, and voice commands.
+4. Right-click the tray icon and open **Settings** to change sources, devices, shortcut, theme, format, folder, and voice commands.
 5. Grant microphone access if Windows asks the first time you record.
 
 Wake on Voice keeps the default microphone open and uses more battery. The model download needs network access to `https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip`.

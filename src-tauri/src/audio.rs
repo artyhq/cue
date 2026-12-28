@@ -1,4 +1,5 @@
 use crate::dsp::{self, StereoResampler, MIX_RATE, QUEUE_CAP};
+use crate::encode::{self, RecordingFormat};
 use crate::settings::{self, AudioDeviceDto, AppSettings, Channel, PlayingApp};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, DeviceId, ErrorKind, FromSample, Sample, SampleFormat, StreamConfig};
@@ -332,8 +333,10 @@ pub fn start_recording(app: AppHandle) -> Result<(), String> {
     let out_dir = settings::resolved_output_dir(&settings)?;
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     let slug = settings::preset_slug(&preset);
-    let filename = format!("{}-{}.wav", Local::now().format("%Y-%m-%d-%H%M%S"), slug);
+    let format = RecordingFormat::parse(&settings.recording_format);
+    let filename = format.filename(&Local::now().format("%Y-%m-%d-%H%M%S").to_string(), &slug);
     let filepath = out_dir.join(&filename);
+    let wav_path = format.capture_wav_path(&filepath);
 
     let (tx, rx) = crossbeam_channel::unbounded::<MixPacket>();
     let save = Arc::new(AtomicBool::new(true));
@@ -378,6 +381,7 @@ pub fn start_recording(app: AppHandle) -> Result<(), String> {
     let save_writer = save.clone();
     let truncate_writer = truncate.clone();
     let filepath_clone = filepath.clone();
+    let wav_path_clone = wav_path.clone();
     let app_clone = app.clone();
     let writer_handle = thread::spawn(move || {
         let spec = hound::WavSpec {
@@ -386,7 +390,7 @@ pub fn start_recording(app: AppHandle) -> Result<(), String> {
             bits_per_sample: 16,
             sample_format: hound::SampleFormat::Int,
         };
-        let mut writer = match hound::WavWriter::create(&filepath_clone, spec) {
+        let mut writer = match hound::WavWriter::create(&wav_path_clone, spec) {
             Ok(w) => w,
             Err(e) => {
                 eprintln!("cue: failed to create wav: {e}");
@@ -478,24 +482,19 @@ pub fn start_recording(app: AppHandle) -> Result<(), String> {
         let _ = writer.finalize();
         if save_writer.load(Ordering::Acquire) {
             if truncate_writer.load(Ordering::Acquire) {
-                if let Ok(mut file) = std::fs::OpenOptions::new().write(true).read(true).open(&filepath_clone) {
-                    use std::io::{Seek, SeekFrom};
-                    use byteorder::{LittleEndian, WriteBytesExt};
-                    if let Ok(file_size) = file.metadata().map(|m| m.len()) {
-                        let bytes_to_remove = 480_000;
-                        if file_size > bytes_to_remove + 44 {
-                            let new_size = file_size - bytes_to_remove;
-                            let _ = file.set_len(new_size);
-                            let _ = file.seek(SeekFrom::Start(4));
-                            let _ = file.write_u32::<LittleEndian>((new_size - 8) as u32);
-                            let _ = file.seek(SeekFrom::Start(40));
-                            let _ = file.write_u32::<LittleEndian>((new_size - 44) as u32);
-                        }
-                    }
+                truncate_wav_tail(&wav_path_clone);
+            }
+            match encode::finish_recording(format, &wav_path_clone, &filepath_clone) {
+                Ok(path) => Some(path),
+                Err(e) => {
+                    eprintln!("cue: failed to encode {}: {e}", format.as_str());
+                    let _ = std::fs::remove_file(&wav_path_clone);
+                    let _ = std::fs::remove_file(&filepath_clone);
+                    None
                 }
             }
-            Some(filepath_clone)
         } else {
+            let _ = std::fs::remove_file(&wav_path_clone);
             let _ = std::fs::remove_file(&filepath_clone);
             None
         }
@@ -655,6 +654,24 @@ pub fn start_input_monitor(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn stop_input_monitor(app: AppHandle) {
     stop_monitor(&app);
+}
+
+fn truncate_wav_tail(path: &std::path::Path) {
+    if let Ok(mut file) = std::fs::OpenOptions::new().write(true).read(true).open(path) {
+        use std::io::{Seek, SeekFrom};
+        use byteorder::{LittleEndian, WriteBytesExt};
+        if let Ok(file_size) = file.metadata().map(|m| m.len()) {
+            let bytes_to_remove = 480_000;
+            if file_size > bytes_to_remove + 44 {
+                let new_size = file_size - bytes_to_remove;
+                let _ = file.set_len(new_size);
+                let _ = file.seek(SeekFrom::Start(4));
+                let _ = file.write_u32::<LittleEndian>((new_size - 8) as u32);
+                let _ = file.seek(SeekFrom::Start(40));
+                let _ = file.write_u32::<LittleEndian>((new_size - 44) as u32);
+            }
+        }
+    }
 }
 
 fn hide_overlay(app: &AppHandle) {

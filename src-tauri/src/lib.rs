@@ -1,5 +1,6 @@
 mod audio;
 mod dsp;
+mod encode;
 mod settings;
 mod tray;
 mod vosk_recognizer;

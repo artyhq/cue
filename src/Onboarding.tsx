@@ -29,6 +29,7 @@ type SettingsData = {
   indicator: string;
   launchAtLogin: boolean;
   wakeOnVoice: boolean;
+  recordingFormat: string;
   onboarded: boolean;
   onboardingVersion: number;
 };

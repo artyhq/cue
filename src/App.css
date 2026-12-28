@@ -288,6 +288,22 @@ html[data-window="overlay"] #root {
   box-shadow: var(--key-shadow-pressed);
 }
 
+.keycap.is-delete {
+  display: grid;
+  place-items: center;
+  color: var(--fg-muted);
+}
+
+.keycap.is-delete:hover {
+  background: var(--error-bg);
+  color: var(--error-fg);
+  border-color: var(--error-border);
+}
+
+.keycap.is-delete svg {
+  display: block;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pill-container,
   .pill-container.is-leaving,
